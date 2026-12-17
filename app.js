@@ -1,20 +1,305 @@
-const C=window.GOONFX_CONFIG;
-const $=s=>document.querySelector(s);
-const api=(path,opts={})=>{const token=sessionStorage.getItem('gx_access_token');const headers={'Content-Type':'application/json',...(opts.headers||{})};if(token)headers.Authorization=`Bearer ${token}`;return fetch(C.BACKEND_URL+path,{credentials:'include',...opts,headers})};
-let state={type:'DIGITOVER',digit:5,market:'1HZ100V',proposal:null,prices:[],times:[],selectedAction:'over'};
-function b64url(bytes){return btoa(String.fromCharCode(...bytes)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')}
-async function login(){const s=$('#loginStatus');s.textContent='Opening secure Deriv login…';sessionStorage.removeItem('gx_auto_login_started');const vb=new Uint8Array(64);crypto.getRandomValues(vb);const alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~';const verifier=Array.from(vb,v=>alphabet[v%alphabet.length]).join('');const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(verifier));const challenge=b64url(new Uint8Array(hash));const oauthState=crypto.randomUUID();sessionStorage.setItem('gx_verifier',verifier);sessionStorage.setItem('gx_state',oauthState);sessionStorage.setItem('gx_auto_login_started','1');const u=new URL('https://auth.deriv.com/oauth2/auth');u.search=new URLSearchParams({response_type:'code',client_id:C.DERIV_CLIENT_ID,redirect_uri:C.DERIV_REDIRECT_URI,scope:C.DERIV_SCOPE,state:oauthState,code_challenge:challenge,code_challenge_method:'S256'});location.assign(u.toString())}
-async function callback(){const p=new URLSearchParams(location.search),code=p.get('code'),returnedState=p.get('state'),oauthError=p.get('error');if(oauthError){sessionStorage.removeItem('gx_auto_login_started');throw new Error(p.get('error_description')||oauthError)}if(!code)return false;const savedState=sessionStorage.getItem('gx_state'),verifier=sessionStorage.getItem('gx_verifier');if(!returnedState||returnedState!==savedState||!verifier){sessionStorage.removeItem('gx_auto_login_started');throw new Error('OAuth session expired. Start login again.')}const r=await api('/api/oauth/exchange',{method:'POST',body:JSON.stringify({code,state:returnedState,code_verifier:verifier,redirect_uri:C.DERIV_REDIRECT_URI,client_id:C.DERIV_CLIENT_ID})});const d=await r.json().catch(()=>({}));sessionStorage.removeItem('gx_state');sessionStorage.removeItem('gx_verifier');if(!r.ok||!d.access_token){sessionStorage.removeItem('gx_auto_login_started');throw new Error(d.error||'Deriv authorization failed')}sessionStorage.setItem('gx_access_token',d.access_token);sessionStorage.removeItem('gx_auto_login_started');history.replaceState({},'',location.pathname);return true}
-function drawChart(){const c=$('#chart'),ctx=c.getContext('2d'),w=c.clientWidth||1100,h=c.clientHeight||360,dpr=devicePixelRatio||1;c.width=w*dpr;c.height=h*dpr;ctx.scale(dpr,dpr);ctx.clearRect(0,0,w,h);ctx.strokeStyle='#1c2630';ctx.lineWidth=1;for(let y=25;y<h;y+=55){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(w,y);ctx.stroke()}if(state.prices.length<2)return;const vals=state.prices.slice(-120),min=Math.min(...vals),max=Math.max(...vals),range=max-min||1;ctx.beginPath();vals.forEach((v,i)=>{const x=i*(w-20)/(vals.length-1)+10,y=h-20-(v-min)/range*(h-45);i?ctx.lineTo(x,y):ctx.moveTo(x,y)});ctx.strokeStyle='#18d48b';ctx.lineWidth=2;ctx.stroke()}
-async function loadTicks(){try{const r=await api(`/api/markets/${encodeURIComponent(state.market)}/ticks?count=120`);const d=await r.json();if(!r.ok)throw new Error(d.error||'Tick feed failed');state.prices=(d.prices||[]).map(Number).filter(Number.isFinite);state.times=d.times||[];const last=state.prices.at(-1);if(last!=null){$('#livePrice').textContent=last.toFixed(2);$('#tickTime').textContent='Live tick feed'}updateDigits();drawChart();updateAnalysis()}catch(e){$('#tickTime').textContent='Feed unavailable'}}
-function updateDigits(){const counts=Array(10).fill(0);state.prices.forEach(v=>{const ds=String(v).replace(/\D/g,'');const d=Number(ds.at(-1));if(Number.isInteger(d))counts[d]++});const total=counts.reduce((a,b)=>a+b,0)||1;const host=$('#digits');host.innerHTML='';counts.forEach((n,d)=>{const el=document.createElement('div');el.className='digit'+(d===state.digit?' hot':'');el.innerHTML=`<b>${d}</b><span>${(n/total*100).toFixed(1)}%</span>`;el.onclick=()=>{state.digit=d;$('#digit').value=d;document.querySelectorAll('.digit').forEach(x=>x.classList.remove('hot'));el.classList.add('hot')};host.appendChild(el)})}
-function updateAnalysis(){const counts=Array(10).fill(0);state.prices.forEach(v=>{const d=Number(String(v).replace(/\D/g,'').at(-1));if(Number.isInteger(d))counts[d]++});const total=counts.reduce((a,b)=>a+b,0)||1;const even=counts.filter((_,i)=>i%2===0).reduce((a,b)=>a+b,0)/total*100;const over=counts.slice(6).reduce((a,b)=>a+b,0)/total*100;const max=Math.max(...counts),hot=counts.indexOf(max);$('#analysis').innerHTML=[['Hot digit',hot],['Even',even.toFixed(1)+'%'],['Odd',(100-even).toFixed(1)+'%'],['Over 5',over.toFixed(1)+'%'],['Under 5',(100-over).toFixed(1)+'%']].map(x=>`<div class="analysis-box"><span>${x[0]}</span><b>${x[1]}</b></div>`).join('')}
-async function loadMarkets(){try{const r=await api('/api/markets');const d=await r.json();if(!r.ok)throw new Error();const markets=d.markets||[],preferred=['1HZ100V','R_100','1HZ75V','1HZ50V','1HZ25V','CRASH500','BOOM500'];const ordered=[...preferred.map(s=>markets.find(m=>m.symbol===s)).filter(Boolean),...markets.filter(m=>!preferred.includes(m.symbol)).slice(0,25)];$('#marketSelect').innerHTML=ordered.map(m=>`<option value="${m.symbol}">${m.display||m.symbol}</option>`).join('');$('#marketSelect').value=ordered.some(m=>m.symbol===state.market)?state.market:(ordered[0]?.symbol||state.market);state.market=$('#marketSelect').value;$('#marketName').textContent=$('#marketSelect').selectedOptions[0]?.textContent||state.market;$('#quoteMarket').textContent=state.market;await loadTicks()}catch(e){$('#marketSelect').innerHTML='<option value="1HZ100V">Volatility 100 (1s)</option>'}}
-async function refreshAccount(){const r=await api('/api/accounts');if(!r.ok){sessionStorage.removeItem('gx_access_token');showLogin();return false}const d=await r.json(),accounts=d.accounts||[];$('#accountSelect').innerHTML=accounts.map(a=>`<option value="${a.account_id}">${a.account_id} · ${a.mode} · ${Number(a.balance||0).toFixed(2)} ${a.currency||''}</option>`).join('');if(d.current){$('#accountSelect').value=d.current.account_id;$('#balance').textContent=`${Number(d.current.balance||0).toFixed(2)} ${d.current.currency||''}`}return true}
-function showLogin(){$('#loginView').classList.remove('hidden');$('#appView').classList.add('hidden')}function showApp(){$('#loginView').classList.add('hidden');$('#appView').classList.remove('hidden')}
-async function loadPortfolio(){const box=$('#portfolio');box.textContent='Loading…';try{const r=await api('/api/portfolio'),d=await r.json();if(!r.ok)throw new Error(d.error||'Unable to load portfolio');const rows=d.contracts||[];box.innerHTML=rows.length?rows.map(x=>`<div class="quote"><span>#${x.contract_id||x.id||'—'} · ${x.contract_type||'Contract'}</span><strong>${x.profit_loss??x.bid_price??'—'}</strong></div>`).join(''):'No open contracts.'}catch(e){box.textContent=e.message}}
-function contractPayload(action){let type=state.type;if(type==='DIGITOVER'||type==='DIGITUNDER')type=action==='under'?'DIGITUNDER':'DIGITOVER';if(type==='DIGITOVER'||type==='DIGITUNDER')return {contract_type:type,amount:Number($('#stake').value),duration:Number($('#duration').value),duration_unit:$('#durationUnit').value,underlying_symbol:state.market,barrier:String(state.digit)};if(type==='DIGITEVEN')return {contract_type:action==='odd'?'DIGITODD':'DIGITEVEN',amount:Number($('#stake').value),duration:Number($('#duration').value),duration_unit:$('#durationUnit').value,underlying_symbol:state.market};if(type==='CALL')return {contract_type:action==='fall'?'PUT':'CALL',amount:Number($('#stake').value),duration:Number($('#duration').value),duration_unit:$('#durationUnit').value,underlying_symbol:state.market};if(type==='MULTUP'||type==='MULTDOWN')return {contract_type:action==='down'?'MULTDOWN':'MULTUP',amount:Number($('#stake').value),duration:1,duration_unit:'t',underlying_symbol:state.market,multiplier:Number($('#multiplier').value)};return {contract_type:type,amount:Number($('#stake').value),duration:Number($('#duration').value),duration_unit:$('#durationUnit').value,underlying_symbol:state.market}}
-async function getProposal(action=state.selectedAction){if(!$('#confirmRisk').checked){$('#tradeMessage').textContent='Tick the risk confirmation in Risk before requesting a live trade.';return}const body=contractPayload(action);if(!Number.isFinite(body.amount)||body.amount<=0){$('#tradeMessage').textContent='Enter a valid stake.';return}$('#tradeMessage').textContent='Requesting live proposal…';$('#proposalBox').classList.add('hidden');state.proposal=null;try{const r=await api('/api/proposal',{method:'POST',body:JSON.stringify(body)}),d=await r.json();if(!r.ok)throw new Error(d.error||'Proposal failed');state.proposal=d.proposal;$('#quoteType').textContent=body.contract_type;$('#askPrice').textContent=`${Number(d.proposal.ask_price||d.proposal.display_value||0).toFixed(2)} ${d.proposal.currency||''}`;$('#proposalBox').classList.remove('hidden');$('#tradeMessage').textContent='Proposal received. Review it, then confirm.'}catch(e){$('#tradeMessage').textContent=e.message}}
-async function buy(){if(!state.proposal)return;const price=Number(state.proposal.ask_price);if(!price)return;$('#tradeMessage').textContent='Executing…';try{const r=await api('/api/buy',{method:'POST',body:JSON.stringify({proposal_id:state.proposal.id,price})}),d=await r.json();if(!r.ok)throw new Error(d.error||'Trade failed');$('#tradeMessage').textContent=`Trade executed. Contract #${d.contract_id||d.buy?.contract_id||'—'}`;$('#proposalBox').classList.add('hidden');await refreshAccount()}catch(e){$('#tradeMessage').textContent=e.message}}
-function setup(){$('#loginBtn').onclick=()=>login().catch(e=>$('#loginStatus').textContent=e.message);$('#logoutBtn').onclick=async()=>{await api('/api/logout',{method:'POST'});sessionStorage.removeItem('gx_access_token');sessionStorage.removeItem('gx_auto_login_started');sessionStorage.removeItem('gx_state');sessionStorage.removeItem('gx_verifier');location.reload()};$('#accountSelect').onchange=async e=>{await api('/api/select-account',{method:'POST',body:JSON.stringify({account_id:e.target.value})});await refreshAccount()};$('#marketSelect').onchange=async e=>{state.market=e.target.value;$('#marketName').textContent=e.target.selectedOptions[0].textContent;$('#quoteMarket').textContent=state.market;await loadTicks()};$('#quoteBtn').onclick=()=>getProposal();$('#buyBtn').onclick=buy;$('#refreshPortfolio').onclick=loadPortfolio;document.querySelectorAll('.nav').forEach(b=>b.onclick=()=>{document.querySelectorAll('.nav').forEach(x=>x.classList.remove('active'));b.classList.add('active');document.querySelectorAll('.panel').forEach(x=>x.classList.add('hidden'));$('#'+b.dataset.panel+'Panel').classList.remove('hidden')});document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>{document.querySelectorAll('.tab').forEach(x=>x.classList.remove('active'));b.classList.add('active');state.type=b.dataset.type;$('#digitWrap').classList.toggle('hidden',!['DIGITOVER','DIGITUNDER','DIGITEVEN'].includes(state.type));$('#multWrap').classList.toggle('hidden',!['MULTUP','MULTDOWN'].includes(state.type));const actions=$('#actionButtons');actions.innerHTML=state.type==='DIGITEVEN'?'<button class="trade-btn over" data-action="even">EVEN</button><button class="trade-btn under" data-action="odd">ODD</button>':state.type==='CALL'?'<button class="trade-btn over" data-action="rise">RISE</button><button class="trade-btn under" data-action="fall">FALL</button>':state.type==='MULTUP'||state.type==='MULTDOWN'?'<button class="trade-btn over" data-action="up">MULTIPLIER UP</button><button class="trade-btn under" data-action="down">MULTIPLIER DOWN</button>':'<button class="trade-btn over" data-action="over">OVER</button><button class="trade-btn under" data-action="under">UNDER</button>';actions.querySelectorAll('button').forEach(x=>x.onclick=()=>getProposal(x.dataset.action))});$('#stake').oninput=e=>$('#quoteStake').textContent=Number(e.target.value||0).toFixed(2);window.addEventListener('resize',drawChart);setInterval(loadTicks,5000);setInterval(refreshAccount,15000)}
-(async()=>{setup();try{const didCallback=await callback(),ok=await refreshAccount();if(ok){showApp();await loadMarkets();if(didCallback)$('#tradeMessage').textContent='Deriv connected successfully.'}}catch(e){showLogin();$('#loginStatus').textContent=e.message}})();
+(() => {
+  'use strict';
+  const $ = (s) => document.querySelector(s);
+  const STORE = 'goonfx_independent_demo_v1';
+  const START_BALANCE = 10000;
+  const PAYOUT = 1.85;
+  const markets = {
+    'GOON-1': { name: 'Goon Index 1', price: 10482.630, volatility: 0.00045 },
+    'GOON-2': { name: 'Goon Index 2', price: 5821.420, volatility: 0.00072 },
+    'GOON-3': { name: 'Goon Index 3', price: 2387.910, volatility: 0.00095 },
+    'GOON-4': { name: 'Goon Index 4', price: 761.350, volatility: 0.00125 }
+  };
+  let data = loadData();
+  let currentMarket = 'GOON-1';
+  let price = markets[currentMarket].price;
+  let previousPrice = price;
+  let ticks = [];
+  let pending = [];
+  let contract = 'overunder';
+  let choice = 'over';
+  let barrier = 5;
+  let toastTimer;
+
+  function loadData() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(STORE) || 'null');
+      if (saved && Number.isFinite(saved.balance) && Array.isArray(saved.history)) return saved;
+    } catch (_) {}
+    return { balance: START_BALANCE, history: [], riskLimit: 1000 };
+  }
+  function save() {
+    localStorage.setItem(STORE, JSON.stringify(data));
+    renderAccount();
+  }
+  function money(n) { return '$' + Number(n || 0).toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2}); }
+  function digitOf(value) {
+    const decimals = String(value.toFixed(3)).split('.')[1] || '000';
+    return Number(decimals.slice(-1));
+  }
+  function randomMove() {
+    const m = markets[currentMarket];
+    const change = (Math.random() - .5) * m.price * m.volatility;
+    price = Math.max(m.price * .5, price + change);
+    price = Number(price.toFixed(3));
+    const digit = digitOf(price);
+    ticks.push({ price, digit, time: Date.now() });
+    if (ticks.length > 120) ticks.shift();
+    settlePending();
+    renderMarket();
+  }
+  function seedTicks() {
+    ticks = [];
+    for (let i = 0; i < 75; i++) {
+      const m = markets[currentMarket];
+      price = Number((price + (Math.random() - .5) * m.price * m.volatility).toFixed(3));
+      ticks.push({ price, digit: digitOf(price), time: Date.now() - (75 - i) * 900 });
+    }
+    previousPrice = ticks[0].price;
+    renderMarket();
+  }
+  function renderMarket() {
+    const latest = ticks[ticks.length - 1];
+    if (!latest) return;
+    $('#livePrice').textContent = price.toLocaleString('en-US', {minimumFractionDigits:3, maximumFractionDigits:3});
+    $('#lastDigit').textContent = latest.digit;
+    const change = previousPrice ? ((price - previousPrice) / previousPrice) * 100 : 0;
+    $('#priceChange').textContent = (change >= 0 ? '+' : '') + change.toFixed(3) + '%';
+    $('#priceChange').style.color = change >= 0 ? 'var(--green)' : 'var(--red)';
+    $('#marketClock').textContent = new Date().toLocaleTimeString('en-GB');
+    renderDigitStrip();
+    drawChart();
+  }
+  function renderDigitStrip() {
+    const counts = Array(10).fill(0);
+    ticks.slice(-100).forEach(t => counts[t.digit]++);
+    const total = Math.max(1, ticks.slice(-100).length);
+    $('#digitStrip').innerHTML = counts.map((n, d) =>
+      '<div class="digit-cell ' + (ticks[ticks.length - 1]?.digit === d ? 'latest' : '') + '"><strong>' + d + '</strong><span>' + (n / total * 100).toFixed(0) + '%</span></div>'
+    ).join('');
+  }
+  function drawChart() {
+    const canvas = $('#priceChart');
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.round(rect.width * dpr);
+    canvas.height = Math.round(rect.height * dpr);
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const w = rect.width, h = rect.height;
+    ctx.clearRect(0, 0, w, h);
+    ctx.strokeStyle = '#1c2a33';
+    ctx.lineWidth = 1;
+    for (let y = 15; y < h; y += 43) {
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+    }
+    const values = ticks.slice(-75).map(t => t.price);
+    if (values.length < 2) return;
+    const min = Math.min(...values), max = Math.max(...values), range = max - min || 1;
+    const points = values.map((v, i) => ({x: 4 + i * (w - 8) / (values.length - 1), y: h - 10 - ((v - min) / range) * (h - 22)}));
+    ctx.beginPath();
+    points.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y));
+    ctx.strokeStyle = '#1dd99a'; ctx.lineWidth = 2; ctx.stroke();
+    const last = points[points.length - 1];
+    ctx.beginPath(); ctx.arc(last.x, last.y, 3, 0, Math.PI * 2); ctx.fillStyle = '#1dd99a'; ctx.fill();
+  }
+  function renderAccount() {
+    $('#topBalance').textContent = money(data.balance);
+    const settled = data.history.filter(t => t.status !== 'PENDING');
+    const pnl = settled.reduce((sum, t) => sum + t.net, 0);
+    $('#sessionPnl').textContent = money(pnl);
+    $('#sessionPnl').style.color = pnl >= 0 ? 'var(--green)' : 'var(--red)';
+    $('#sessionCount').textContent = settled.length + ' settled trades';
+  }
+  function updateBarrier() {
+    $('#barrierValue').textContent = barrier;
+    $('#overBarrier').textContent = barrier;
+    $('#underBarrier').textContent = barrier;
+  }
+  function updateQuote() {
+    const stake = Math.max(0, Number($('#stakeInput').value) || 0);
+    $('#potentialReturn').textContent = money(stake * PAYOUT);
+    $('#potentialProfit').textContent = money(stake * (PAYOUT - 1));
+  }
+  function showToast(message) {
+    const el = $('#resultToast');
+    el.textContent = message; el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
+  }
+  function showNotice(message, error = false) {
+    const el = $('#tradeNotice');
+    el.textContent = message;
+    el.style.color = error ? 'var(--red)' : '#e9b86a';
+  }
+  function isWinner(trade, digit) {
+    if (trade.contract === 'evenodd') return trade.choice === (digit % 2 === 0 ? 'even' : 'odd');
+    return trade.choice === 'over' ? digit > trade.barrier : digit < trade.barrier;
+  }
+  function placeTrade() {
+    const stake = Number($('#stakeInput').value);
+    const duration = Number($('#durationInput').value);
+    const maxStake = Math.min(1000, Number(data.riskLimit) || 1000);
+    if (!Number.isFinite(stake) || stake < 1 || stake > 1000) return showNotice('Stake must be between $1 and $1,000.', true);
+    if (stake > maxStake) return showNotice('Stake exceeds your current per-trade risk limit of ' + money(maxStake) + '.', true);
+    if (stake > data.balance) return showNotice('Insufficient demo balance. Reduce your stake or reset the demo account.', true);
+    if (!Number.isInteger(duration) || duration < 1 || duration > 20) return showNotice('Duration must be between 1 and 20 ticks.', true);
+    if (contract === 'overunder' && ((choice === 'over' && barrier === 9) || (choice === 'under' && barrier === 0))) return showNotice('That selection has no possible winning digit. Change the barrier.', true);
+    const latest = ticks[ticks.length - 1];
+    const trade = {
+      id: 'GX-' + Date.now().toString(36).toUpperCase() + '-' + Math.floor(Math.random() * 90 + 10),
+      contract, choice, barrier, market: currentMarket, stake,
+      entryDigit: latest ? latest.digit : digitOf(price),
+      entryPrice: price, duration, remaining: duration,
+      status: 'PENDING', resultDigit: null, net: -stake,
+      createdAt: new Date().toISOString()
+    };
+    data.balance = Number((data.balance - stake).toFixed(2));
+    data.history.unshift(trade);
+    pending.push(trade.id);
+    save(); renderActivity(); renderHistory(); renderAnalytics();
+    showNotice('Trade placed. Waiting for ' + duration + ' simulated tick' + (duration === 1 ? '' : 's') + ' to settle.');
+    showToast('Demo trade placed · ' + trade.id);
+    $('#placeTrade').disabled = true;
+    setTimeout(() => { $('#placeTrade').disabled = false; }, 500);
+  }
+  function settlePending() {
+    const latest = ticks[ticks.length - 1];
+    if (!latest) return;
+    let changed = false;
+    data.history.forEach(trade => {
+      if (trade.status !== 'PENDING' || trade.market !== currentMarket) return;
+      trade.remaining -= 1;
+      if (trade.remaining <= 0) {
+        trade.resultDigit = latest.digit;
+        const won = isWinner(trade, latest.digit);
+        trade.status = won ? 'WON' : 'LOST';
+        trade.net = won ? Number((trade.stake * (PAYOUT - 1)).toFixed(2)) : Number((-trade.stake).toFixed(2));
+        if (won) data.balance = Number((data.balance + trade.stake * PAYOUT).toFixed(2));
+        trade.settledAt = new Date().toISOString();
+        showToast((won ? 'WIN' : 'LOSS') + ' · ' + trade.id + ' · final digit ' + latest.digit);
+        changed = true;
+      }
+    });
+    pending = data.history.filter(t => t.status === 'PENDING').map(t => t.id);
+    if (changed || data.history.some(t => t.status === 'PENDING')) {
+      save(); renderActivity(); renderHistory(); renderAnalytics();
+    }
+  }
+  function renderActivity() {
+    const host = $('#activeTrades');
+    const items = data.history.slice(0, 5);
+    if (!items.length) {
+      host.innerHTML = '<div class="empty-state"><span>◷</span><b>No trades yet</b><p>Place a demo trade to see it here.</p></div>';
+      return;
+    }
+    host.innerHTML = items.map(t => {
+      const label = t.contract === 'evenodd' ? t.choice.toUpperCase() : t.choice.toUpperCase() + ' ' + t.barrier;
+      const status = t.status === 'PENDING' ? 'PENDING' : t.status;
+      const result = t.status === 'PENDING' ? '−' + t.remaining + ' ticks' : (t.net > 0 ? '+' : '') + money(t.net);
+      return '<div class="activity-item"><div><b>' + label + ' · ' + t.market + '</b><small>' + new Date(t.createdAt).toLocaleTimeString() + ' · ' + money(t.stake) + ' stake</small></div><div style="text-align:right"><strong class="' + (t.status === 'WON' ? 'green-text' : t.status === 'LOST' ? 'red-text' : '') + '">' + result + '</strong><small>' + status + '</small></div></div>';
+    }).join('');
+  }
+  function renderHistory() {
+    const all = data.history;
+    const settled = all.filter(t => t.status !== 'PENDING');
+    const wins = settled.filter(t => t.status === 'WON').length;
+    const losses = settled.filter(t => t.status === 'LOST').length;
+    const net = settled.reduce((s, t) => s + t.net, 0);
+    $('#historyTotal').textContent = all.length;
+    $('#historyWins').textContent = wins;
+    $('#historyLosses').textContent = losses;
+    $('#historyNet').textContent = money(net);
+    $('#historyNet').style.color = net >= 0 ? 'var(--green)' : 'var(--red)';
+    const rows = $('#historyRows');
+    if (!all.length) { rows.innerHTML = '<tr><td colspan="8" class="table-empty">No trades have been placed yet.</td></tr>'; return; }
+    rows.innerHTML = all.map(t => '<tr><td>' + t.id + '</td><td>' + (t.contract === 'evenodd' ? 'Even / Odd' : 'Over / Under') + ' · ' + t.choice.toUpperCase() + (t.contract === 'overunder' ? ' ' + t.barrier : '') + '</td><td>' + t.market + '</td><td>' + money(t.stake) + '</td><td>' + t.entryDigit + '</td><td>' + (t.resultDigit == null ? '—' : t.resultDigit) + '</td><td><span class="outcome ' + (t.status === 'WON' ? 'win' : t.status === 'LOST' ? 'loss' : 'pending') + '">' + t.status + '</span></td><td class="' + (t.net > 0 ? 'green-text' : t.net < 0 ? 'red-text' : '') + '">' + (t.net > 0 ? '+' : '') + money(t.net) + '</td></tr>').join('');
+  }
+  function renderAnalytics() {
+    const settled = data.history.filter(t => t.status !== 'PENDING');
+    const wins = settled.filter(t => t.status === 'WON');
+    const net = settled.reduce((s, t) => s + t.net, 0);
+    const avg = data.history.length ? data.history.reduce((s, t) => s + t.stake, 0) / data.history.length : 0;
+    let streak = 0, best = 0;
+    [...settled].reverse().forEach(t => { if (t.status === 'WON') { streak++; best = Math.max(best, streak); } else streak = 0; });
+    $('#winRate').textContent = settled.length ? (wins.length / settled.length * 100).toFixed(1) + '%' : '0%';
+    $('#analyticsPnl').textContent = money(net);
+    $('#analyticsPnl').style.color = net >= 0 ? 'var(--green)' : 'var(--red)';
+    $('#averageStake').textContent = money(avg);
+    $('#bestStreak').textContent = best;
+    const counts = Array(10).fill(0);
+    ticks.slice(-100).forEach(t => counts[t.digit]++);
+    const max = Math.max(1, ...counts);
+    $('#digitStats').innerHTML = counts.map((n, d) => '<div class="digit-stat"><b>' + d + '</b><span><i style="width:' + (n / max * 100) + '%"></i></span><small>' + n + '</small></div>').join('');
+    const overUnder = settled.filter(t => t.contract === 'overunder').length;
+    const evenOdd = settled.filter(t => t.contract === 'evenodd').length;
+    const winsOU = settled.filter(t => t.contract === 'overunder' && t.status === 'WON').length;
+    const winsEO = settled.filter(t => t.contract === 'evenodd' && t.status === 'WON').length;
+    $('#contractStats').innerHTML = '<div class="contract-stat"><span>Over / Under</span><strong>' + overUnder + ' trades · ' + winsOU + ' wins</strong></div><div class="contract-stat"><span>Even / Odd</span><strong>' + evenOdd + ' trades · ' + winsEO + ' wins</strong></div><div class="contract-stat"><span>Pending</span><strong>' + data.history.filter(t => t.status === 'PENDING').length + '</strong></div>';
+  }
+  function setContract(next) {
+    contract = next;
+    document.querySelectorAll('.contract-tab').forEach(b => b.classList.toggle('active', b.dataset.contract === contract));
+    $('#overUnderControls').classList.toggle('hidden', contract !== 'overunder');
+    $('#evenOddControls').classList.toggle('hidden', contract !== 'evenodd');
+    choice = contract === 'overunder' ? 'over' : 'even';
+    document.querySelectorAll('.choice-button').forEach(b => b.classList.toggle('selected', b.dataset.choice === choice));
+  }
+  function selectChoice(next) {
+    choice = next;
+    document.querySelectorAll('.choice-button').forEach(b => b.classList.toggle('selected', b.dataset.choice === choice));
+  }
+  function exportCSV() {
+    const header = ['Trade ID','Contract','Choice','Market','Stake','Entry digit','Result digit','Status','Net P/L','Created'];
+    const lines = data.history.map(t => [t.id,t.contract === 'evenodd' ? 'Even/Odd' : 'Over/Under',t.choice,t.market,t.stake,t.entryDigit,t.resultDigit ?? '',t.status,t.net,t.createdAt]);
+    const csv = [header, ...lines].map(row => row.map(v => '"' + String(v).replace(/"/g, '""') + '"').join(',')).join('\n');
+    const blob = new Blob([csv], {type:'text/csv;charset=utf-8;'});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a'); a.href = url; a.download = 'goonfx-demo-history.csv'; a.click();
+    URL.revokeObjectURL(url);
+  }
+  function resetDemo() {
+    if (!confirm('Reset your demo account to $10,000 and clear all trade history?')) return;
+    data = {balance:START_BALANCE,history:[],riskLimit:1000};
+    save(); renderActivity(); renderHistory(); renderAnalytics();
+    showToast('Demo account reset.');
+  }
+  function navigate(view) {
+    document.querySelectorAll('.nav-item').forEach(b => b.classList.toggle('active', b.dataset.view === view));
+    document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === view + 'View'));
+    if (view === 'analytics') renderAnalytics();
+    if (view === 'history') renderHistory();
+  }
+  function bindEvents() {
+    document.querySelectorAll('.nav-item').forEach(b => b.addEventListener('click', () => navigate(b.dataset.view)));
+    document.querySelectorAll('[data-goto]').forEach(b => b.addEventListener('click', () => navigate(b.dataset.goto)));
+    document.querySelectorAll('.contract-tab').forEach(b => b.addEventListener('click', () => setContract(b.dataset.contract)));
+    document.querySelectorAll('.choice-button').forEach(b => b.addEventListener('click', () => selectChoice(b.dataset.choice)));
+    $('#barrierDown').addEventListener('click', () => { barrier = Math.max(0, barrier - 1); updateBarrier(); });
+    $('#barrierUp').addEventListener('click', () => { barrier = Math.min(9, barrier + 1); updateBarrier(); });
+    $('#stakeInput').addEventListener('input', updateQuote);
+    $('#placeTrade').addEventListener('click', placeTrade);
+    $('#marketSelect').addEventListener('change', e => {
+      currentMarket = e.target.value; price = markets[currentMarket].price; previousPrice = price;
+      seedTicks(); renderMarket();
+    });
+    $('#exportHistory').addEventListener('click', exportCSV);
+    $('#resetDemo').addEventListener('click', resetDemo);
+    window.addEventListener('resize', drawChart);
+  }
+  function init() {
+    bindEvents();
+    seedTicks();
+    updateBarrier();
+    updateQuote();
+    renderAccount();
+    renderActivity();
+    renderHistory();
+    renderAnalytics();
+    setInterval(randomMove, 900);
+    setInterval(() => { $('#marketClock').textContent = new Date().toLocaleTimeString('en-GB'); }, 1000);
+  }
+  init();
+})();
