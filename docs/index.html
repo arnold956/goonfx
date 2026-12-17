@@ -1,1 +1,99 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#05070b"><title>GOON FX — Login</title><link rel="stylesheet" href="styles.css"><script src="config.js"></script><script src="app.js" defer></script><style>body{min-height:100vh;display:grid;place-items:center;background:#05070b}.login{width:min(430px,calc(100% - 32px));padding:38px;border:1px solid #28313d;border-radius:18px;background:linear-gradient(145deg,#0d1319,#080c11);box-shadow:0 30px 90px #0009;text-align:center}.logo{font:950 32px system-ui;letter-spacing:-1px}.logo span{color:#ff4050}.eyebrow{margin:10px 0 24px;color:#7f8b95;font:800 10px system-ui;letter-spacing:1.5px}.login h1{font:900 24px system-ui;margin:0 0 10px}.login p{color:#8995a0;font:500 13px system-ui;line-height:1.6;margin:0 auto 24px}.login button{width:100%;height:48px;border:0;border-radius:9px;background:#159b50;color:#fff;font:900 13px system-ui;cursor:pointer}.login button:hover{filter:brightness(1.1)}.secure{margin-top:15px;color:#5f6b75;font:500 10px system-ui}</style></head><body><main class="login"><div class="logo">GOON<span>FX</span></div><div class="eyebrow">DERIV TRADING TERMINAL</div><h1>Login to continue</h1><p>Sign in securely through Deriv. After authorization, you will be returned here and automatically taken to your dashboard.</p><button id="home-deriv-login" type="button">LOGIN WITH DERIV&nbsp; →</button><div class="secure">Secure OAuth authorization · Demo &amp; Real accounts</div></main><script>document.addEventListener('DOMContentLoaded',function(){var b=document.getElementById('home-deriv-login');if(b)b.onclick=function(){if(window.goonfxLogin)window.goonfxLogin()};});</script></body></html>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#080d12">
+  <title>GOON FX — Independent Demo Trading</title>
+  <meta name="description" content="GOON FX independent demo platform for Over/Under and Even/Odd trading practice.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <a class="brand" href="#" aria-label="GOON FX home"><span class="brand-symbol">G<span>F</span></span><span class="brand-name">GOON<span>FX</span><small>INDEPENDENT MARKETS</small></span></a>
+      <div class="topbar-center"><span class="live-dot"></span><span>SIMULATED MARKET</span><span class="top-separator">/</span><span id="marketClock">--:--:--</span></div>
+      <div class="topbar-right"><div class="wallet"><span>DEMO BALANCE</span><strong id="topBalance">$10,000.00</strong></div><button class="avatar" id="resetDemo" title="Reset demo account">↻</button></div>
+    </header>
+
+    <aside class="sidebar">
+      <div class="side-label">WORKSPACE</div>
+      <button class="nav-item active" data-view="trade"><span class="nav-icon">⌁</span>Trading terminal</button>
+      <button class="nav-item" data-view="history"><span class="nav-icon">◷</span>Trade history</button>
+      <button class="nav-item" data-view="analytics"><span class="nav-icon">▥</span>Statistics</button>
+      <div class="side-bottom"><div class="demo-card"><span class="demo-icon">◈</span><b>Demo environment</b><p>Practice with virtual funds. No deposits or withdrawals.</p><span class="demo-pill">VIRTUAL ACCOUNT</span></div><div class="side-foot">GOON FX <span>v1.0 DEMO</span></div></div>
+    </aside>
+
+    <main class="main-content">
+      <section class="view active" id="tradeView">
+        <div class="page-heading"><div><div class="eyebrow">TRADING TERMINAL <span class="eyebrow-line"></span></div><h1>Market overview</h1><p>Trade only the two available contract families.</p></div><div class="market-picker"><label for="marketSelect">SIMULATED MARKET</label><select id="marketSelect"><option value="GOON-1">Goon Index 1</option><option value="GOON-2">Goon Index 2</option><option value="GOON-3">Goon Index 3</option><option value="GOON-4">Goon Index 4</option></select></div></div>
+
+        <div class="market-strip">
+          <div class="price-block"><span class="muted-label">CURRENT PRICE</span><strong id="livePrice">10,482.630</strong><span class="price-change" id="priceChange">+0.00%</span></div>
+          <div class="strip-stat"><span class="muted-label">LAST DIGIT</span><strong id="lastDigit">0</strong></div>
+          <div class="strip-stat"><span class="muted-label">MARKET STATUS</span><strong class="status-live"><i></i> Running</strong></div>
+          <div class="strip-stat"><span class="muted-label">TICK INTERVAL</span><strong>0.9 SEC</strong></div>
+        </div>
+
+        <div class="chart-panel">
+          <div class="panel-heading"><div><h2>Price movement</h2><p>Independent simulated price stream · updates automatically</p></div><div class="chart-legend"><span></span> Price</div></div>
+          <div class="chart-wrap"><canvas id="priceChart" aria-label="Simulated price chart"></canvas><div class="chart-watermark">GOON FX <span>SIMULATION</span></div></div>
+          <div class="digit-strip" id="digitStrip"></div>
+        </div>
+
+        <div class="trade-layout">
+          <section class="trade-panel">
+            <div class="panel-heading trade-heading"><div><h2>Place a trade</h2><p>Choose a contract, set your stake and confirm.</p></div><span class="virtual-tag">DEMO ONLY</span></div>
+            <div class="contract-switch" role="tablist" aria-label="Contract type">
+              <button class="contract-tab active" data-contract="overunder"><span class="contract-symbol">↕</span><span><b>Over / Under</b><small>Predict the last digit range</small></span></button>
+              <button class="contract-tab" data-contract="evenodd"><span class="contract-symbol">◐</span><span><b>Even / Odd</b><small>Predict the final digit parity</small></span></button>
+            </div>
+            <div id="overUnderControls" class="contract-controls">
+              <div class="field-label">PREDICTION BARRIER <span>Choose a digit from 0–9</span></div>
+              <div class="barrier-row"><button id="barrierDown" class="stepper">−</button><div class="barrier-value"><strong id="barrierValue">5</strong><span>Barrier digit</span></div><button id="barrierUp" class="stepper">+</button></div>
+              <div class="choice-grid"><button class="choice-button over selected" data-choice="over"><span>OVER</span><small>Final digit above <b id="overBarrier">5</b></small></button><button class="choice-button under" data-choice="under"><span>UNDER</span><small>Final digit below <b id="underBarrier">5</b></small></button></div>
+            </div>
+            <div id="evenOddControls" class="contract-controls hidden">
+              <div class="field-label">PREDICT THE FINAL DIGIT <span>Even or odd</span></div>
+              <div class="choice-grid parity-grid"><button class="choice-button even selected" data-choice="even"><span>EVEN</span><small>0 · 2 · 4 · 6 · 8</small></button><button class="choice-button odd" data-choice="odd"><span>ODD</span><small>1 · 3 · 5 · 7 · 9</small></button></div>
+            </div>
+            <div class="form-row">
+              <label class="form-field"><span>STAKE (USD)</span><div class="input-wrap"><b>$</b><input id="stakeInput" type="number" min="1" max="1000" step="1" value="10"></div><small>Min $1 · Max $1,000</small></label>
+              <label class="form-field"><span>DURATION (TICKS)</span><div class="input-wrap"><input id="durationInput" type="number" min="1" max="20" step="1" value="5"><b class="input-suffix">TICKS</b></div><small>Settlement after selected ticks</small></label>
+            </div>
+            <div class="trade-summary"><div><span>Potential return</span><strong id="potentialReturn">$18.50</strong></div><div><span>Potential profit</span><strong id="potentialProfit">$8.50</strong></div><div><span>Win return factor</span><strong>1.85×</strong></div></div>
+            <button id="placeTrade" class="place-button">PLACE DEMO TRADE <span>→</span></button>
+            <p class="trade-disclaimer">This is a simulated experience. Outcomes are generated by the demo price engine and do not represent a real market or a guaranteed probability.</p>
+            <div id="tradeNotice" class="trade-notice" role="status"></div>
+          </section>
+
+          <aside class="activity-panel">
+            <div class="panel-heading"><div><h2>Live activity</h2><p>Your latest demo positions</p></div><button class="text-button" data-goto="history">View all ↗</button></div>
+            <div id="activeTrades" class="activity-list"><div class="empty-state"><span>◷</span><b>No open trades</b><p>Place a demo trade to see it here.</p></div></div>
+            <div class="activity-footer"><span>ACCOUNT PERFORMANCE</span><div><strong id="sessionPnl">$0.00</strong><span id="sessionCount">0 settled trades</span></div></div>
+          </aside>
+        </div>
+      </section>
+
+      <section class="view" id="historyView">
+        <div class="page-heading"><div><div class="eyebrow">ACCOUNT ACTIVITY <span class="eyebrow-line"></span></div><h1>Trade history</h1><p>Review every settled and open demo position.</p></div><button class="outline-button" id="exportHistory">↓ Export CSV</button></div>
+        <div class="history-summary"><div><span>TOTAL TRADES</span><strong id="historyTotal">0</strong></div><div><span>WINS</span><strong id="historyWins" class="green-text">0</strong></div><div><span>LOSSES</span><strong id="historyLosses" class="red-text">0</strong></div><div><span>NET RESULT</span><strong id="historyNet">$0.00</strong></div></div>
+        <div class="table-panel"><div class="table-title"><h2>All positions</h2><span>Most recent first</span></div><div class="table-scroll"><table><thead><tr><th>TRADE ID</th><th>CONTRACT</th><th>MARKET</th><th>STAKE</th><th>ENTRY DIGIT</th><th>RESULT DIGIT</th><th>OUTCOME</th><th>NET P/L</th></tr></thead><tbody id="historyRows"><tr><td colspan="8" class="table-empty">No trades have been placed yet.</td></tr></tbody></table></div></div>
+      </section>
+
+      <section class="view" id="analyticsView">
+        <div class="page-heading"><div><div class="eyebrow">PERFORMANCE <span class="eyebrow-line"></span></div><h1>Statistics</h1><p>Review your demo trading activity and digit distribution.</p></div></div>
+        <div class="analytics-cards"><div class="metric-card"><span>WIN RATE</span><strong id="winRate">0%</strong><small>Settled positions</small></div><div class="metric-card"><span>NET PROFIT / LOSS</span><strong id="analyticsPnl">$0.00</strong><small>Since demo reset</small></div><div class="metric-card"><span>AVERAGE STAKE</span><strong id="averageStake">$0.00</strong><small>Per trade</small></div><div class="metric-card"><span>BEST STREAK</span><strong id="bestStreak">0</strong><small>Consecutive wins</small></div></div>
+        <div class="stats-layout"><div class="table-panel"><div class="table-title"><h2>Last digit distribution</h2><span>Last 100 simulated ticks</span></div><div id="digitStats" class="digit-stats"></div></div><div class="table-panel"><div class="table-title"><h2>Contract breakdown</h2><span>Settled positions</span></div><div id="contractStats" class="contract-stats"></div></div></div>
+      </section>
+
+      <footer class="main-footer"><span>© 2026 GOON FX</span><span>Independent demo platform · No Deriv connection</span><span>VIRTUAL FUNDS ONLY</span></footer>
+    </main>
+  </div>
+  <div id="resultToast" class="toast" role="status"></div>
+  <script src="app.js"></script>
+</body>
+</html>
