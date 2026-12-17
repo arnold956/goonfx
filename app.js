@@ -15,6 +15,7 @@
   let price = markets[currentMarket].price;
   let previousPrice = price;
   let ticks = [];
+  const marketTicks = Object.fromEntries(Object.keys(markets).map(key => [key, []]));
   let pending = [];
   let contract = 'overunder';
   let choice = 'over';
@@ -38,23 +39,31 @@
     return Number(decimals.slice(-1));
   }
   function randomMove() {
-    const m = markets[currentMarket];
-    const change = (Math.random() - .5) * m.price * m.volatility;
-    price = Math.max(m.price * .5, price + change);
-    price = Number(price.toFixed(3));
-    const digit = digitOf(price);
-    ticks.push({ price, digit, time: Date.now() });
-    if (ticks.length > 120) ticks.shift();
+    Object.keys(markets).forEach(key => {
+      const m = markets[key];
+      const change = (Math.random() - .5) * m.price * m.volatility;
+      m.price = Number(Math.max(m.price * .5, m.price + change).toFixed(3));
+      const stream = marketTicks[key];
+      stream.push({ price: m.price, digit: digitOf(m.price), time: Date.now() });
+      if (stream.length > 120) stream.shift();
+    });
+    ticks = marketTicks[currentMarket];
+    price = markets[currentMarket].price;
     settlePending();
     renderMarket();
   }
   function seedTicks() {
-    ticks = [];
-    for (let i = 0; i < 75; i++) {
-      const m = markets[currentMarket];
-      price = Number((price + (Math.random() - .5) * m.price * m.volatility).toFixed(3));
-      ticks.push({ price, digit: digitOf(price), time: Date.now() - (75 - i) * 900 });
-    }
+    Object.keys(markets).forEach(key => {
+      const m = markets[key];
+      const stream = marketTicks[key];
+      stream.length = 0;
+      for (let i = 0; i < 75; i++) {
+        m.price = Number((m.price + (Math.random() - .5) * m.price * m.volatility).toFixed(3));
+        stream.push({ price: m.price, digit: digitOf(m.price), time: Date.now() - (75 - i) * 900 });
+      }
+    });
+    ticks = marketTicks[currentMarket];
+    price = markets[currentMarket].price;
     previousPrice = ticks[0].price;
     renderMarket();
   }
@@ -170,10 +179,11 @@
     if (!latest) return;
     let changed = false;
     data.history.forEach(trade => {
-      if (trade.status !== 'PENDING' || trade.market !== currentMarket) return;
+      if (trade.status !== 'PENDING') return;
       trade.remaining -= 1;
       if (trade.remaining <= 0) {
-        trade.resultDigit = latest.digit;
+        const finalTick = marketTicks[trade.market]?.[marketTicks[trade.market].length - 1] || latest;
+        trade.resultDigit = finalTick.digit;
         const won = isWinner(trade, latest.digit);
         trade.status = won ? 'WON' : 'LOST';
         trade.net = won ? Number((trade.stake * (PAYOUT - 1)).toFixed(2)) : Number((-trade.stake).toFixed(2));
