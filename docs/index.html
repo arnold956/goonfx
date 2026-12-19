@@ -15,7 +15,7 @@
   <div class="app-shell">
     <header class="topbar">
       <a class="brand" href="#" aria-label="GOON FX home"><span class="brand-symbol">G<span>F</span></span><span class="brand-name">GOON<span>FX</span><small>INDEPENDENT MARKETS</small></span></a>
-      <div class="topbar-center"><span class="live-dot"></span><span>SIMULATED MARKET</span><span class="top-separator">/</span><span id="marketClock">--:--:--</span></div>
+      <div class="topbar-center"><span class="live-dot"></span><span>SIMULATED VOLATILITY MARKET</span><span class="top-separator">/</span><span id="marketClock">--:--:--</span></div>
       <div class="topbar-right"><div class="wallet"><span>DEMO BALANCE</span><strong id="topBalance">$10,000.00</strong></div><button class="avatar" id="resetDemo" title="Reset demo account">↻</button></div>
     </header>
 
@@ -29,7 +29,7 @@
 
     <main class="main-content">
       <section class="view active" id="tradeView">
-        <div class="page-heading"><div><div class="eyebrow">TRADING TERMINAL <span class="eyebrow-line"></span></div><h1>Market overview</h1><p>Trade only the two available contract families.</p></div><div class="market-picker"><label for="marketSelect">SIMULATED MARKET</label><select id="marketSelect"><option value="GOON-1">Goon Index 1</option><option value="GOON-2">Goon Index 2</option><option value="GOON-3">Goon Index 3</option><option value="GOON-4">Goon Index 4</option></select></div></div>
+        <div class="page-heading"><div><div class="eyebrow">TRADING TERMINAL <span class="eyebrow-line"></span></div><h1>Market overview</h1><p>Select a Volatility market and choose Over/Under or Even/Odd.</p></div><div class="market-picker"><label for="marketSelect">VOLATILITY MARKET · SIMULATED</label><select id="marketSelect"><option value="V10">Volatility 10 Index</option><option value="V25">Volatility 25 Index</option><option value="V50">Volatility 50 Index</option><option value="V75">Volatility 75 Index</option><option value="V100">Volatility 100 Index</option><option value="V10S">Volatility 10 (1s) Index</option><option value="V25S">Volatility 25 (1s) Index</option><option value="V50S">Volatility 50 (1s) Index</option><option value="V75S">Volatility 75 (1s) Index</option><option value="V100S">Volatility 100 (1s) Index</option></select></div></div>
 
         <div class="market-strip">
           <div class="price-block"><span class="muted-label">CURRENT PRICE</span><strong id="livePrice">10,482.630</strong><span class="price-change" id="priceChange">+0.00%</span></div>
