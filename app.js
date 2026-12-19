@@ -5,13 +5,19 @@
   const START_BALANCE = 10000;
   const PAYOUT = 1.85;
   const markets = {
-    'GOON-1': { name: 'Goon Index 1', price: 10482.630, volatility: 0.00045 },
-    'GOON-2': { name: 'Goon Index 2', price: 5821.420, volatility: 0.00072 },
-    'GOON-3': { name: 'Goon Index 3', price: 2387.910, volatility: 0.00095 },
-    'GOON-4': { name: 'Goon Index 4', price: 761.350, volatility: 0.00125 }
+    'V10': { name: 'Volatility 10 Index', price: 10482.630, volatility: 0.00045 },
+    'V25': { name: 'Volatility 25 Index', price: 5821.420, volatility: 0.00072 },
+    'V50': { name: 'Volatility 50 Index', price: 2387.910, volatility: 0.0011 },
+    'V75': { name: 'Volatility 75 Index', price: 761.350, volatility: 0.00155 },
+    'V100': { name: 'Volatility 100 Index', price: 12450.250, volatility: 0.0021 },
+    'V10S': { name: 'Volatility 10 (1s) Index', price: 10482.630, volatility: 0.00065 },
+    'V25S': { name: 'Volatility 25 (1s) Index', price: 5821.420, volatility: 0.001 },
+    'V50S': { name: 'Volatility 50 (1s) Index', price: 2387.910, volatility: 0.0015 },
+    'V75S': { name: 'Volatility 75 (1s) Index', price: 761.350, volatility: 0.0021 },
+    'V100S': { name: 'Volatility 100 (1s) Index', price: 12450.250, volatility: 0.0028 }
   };
   let data = loadData();
-  let currentMarket = 'GOON-1';
+  let currentMarket = 'V10';
   let price = markets[currentMarket].price;
   let previousPrice = price;
   let ticks = [];
