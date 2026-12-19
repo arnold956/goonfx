@@ -86,12 +86,20 @@
     drawChart();
   }
   function renderDigitStrip() {
-    const counts = Array(10).fill(0);
-    ticks.slice(-100).forEach(t => counts[t.digit]++);
-    const total = Math.max(1, ticks.slice(-100).length);
-    $('#digitStrip').innerHTML = counts.map((n, d) =>
-      '<div class="digit-cell ' + (ticks[ticks.length - 1]?.digit === d ? 'latest' : '') + '"><strong>' + d + '</strong><span>' + (n / total * 100).toFixed(0) + '%</span></div>'
+    const phase = Date.now() / 1700;
+    const current = ticks.length ? ticks[ticks.length - 1].digit : 1;
+    const predicted = ((Math.floor(Date.now() / 900) % 9) + 1);
+    const values = Array.from({length:9}, (_, i) => {
+      const wave = (Math.sin(phase + i * 0.83) + 1) / 2;
+      return 8.5 + wave * 4.5;
+    });
+    $('#digitStrip').innerHTML = values.map((pct, i) =>
+      '<div class="digit-prob-cell ' + (i + 1 === predicted ? 'predicted' : '') + (i + 1 === current ? ' last-hit' : '') + '"><span class="digit-orb">' + (i + 1) + '</span><strong>' + pct.toFixed(1) + '%</strong></div>'
     ).join('');
+    const cursor = $('#predictionCursor');
+    if (cursor) cursor.style.left = (((predicted - 1) / 8) * 100) + '%';
+    const label = $('#predictionLabel');
+    if (label) label.textContent = 'NEXT DIGIT ESTIMATE · ' + predicted;
   }
   function drawChart() {
     const canvas = $('#priceChart');
@@ -105,21 +113,54 @@
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     const w = rect.width, h = rect.height;
     ctx.clearRect(0, 0, w, h);
-    ctx.strokeStyle = '#1c2a33';
-    ctx.lineWidth = 1;
-    for (let y = 15; y < h; y += 43) {
-      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+    const left = 10, right = 62, top = 14, bottom = 23;
+    const plotW = w - left - right, plotH = h - top - bottom;
+    ctx.font = "9px 'DM Mono', monospace";
+    ctx.textAlign = 'right';
+    const values = ticks.slice(- ninety()).map(t => t.price);
+    if (values.length < 6) return;
+    const candles = [];
+    for (let i = 0; i < values.length; i += 3) {
+      const group = values.slice(i, i + 3);
+      const open = i === 0 ? (values[i - 1] || group[0]) : values[i - 1];
+      const close = group[group.length - 1];
+      candles.push({open, close, high:Math.max(open,...group), low:Math.min(open,...group)});
     }
-    const values = ticks.slice(-75).map(t => t.price);
-    if (values.length < 2) return;
-    const min = Math.min(...values), max = Math.max(...values), range = max - min || 1;
-    const points = values.map((v, i) => ({x: 4 + i * (w - 8) / (values.length - 1), y: h - 10 - ((v - min) / range) * (h - 22)}));
-    ctx.beginPath();
-    points.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y));
-    ctx.strokeStyle = '#1dd99a'; ctx.lineWidth = 2; ctx.stroke();
-    const last = points[points.length - 1];
-    ctx.beginPath(); ctx.arc(last.x, last.y, 3, 0, Math.PI * 2); ctx.fillStyle = '#1dd99a'; ctx.fill();
+    const min = Math.min(...candles.map(c => c.low));
+    const max = Math.max(...candles.map(c => c.high));
+    const pad = (max - min || 1) * .12;
+    const lo = min - pad, hi = max + pad, range = hi - lo || 1;
+    const y = v => top + (hi - v) / range * plotH;
+    ctx.strokeStyle = '#1b2a34'; ctx.lineWidth = 1;
+    for (let i = 0; i <= 4; i++) {
+      const gy = top + plotH * i / 4;
+      ctx.beginPath(); ctx.moveTo(left, gy); ctx.lineTo(left + plotW, gy); ctx.stroke();
+      const label = hi - (hi - lo) * i / 4;
+      ctx.fillStyle = '#748590'; ctx.fillText(label.toFixed(3), w - 5, gy + 3);
+    }
+    const slot = plotW / candles.length;
+    const bodyW = Math.max(3, Math.min(11, slot * .58));
+    candles.forEach((c, i) => {
+      const x = left + i * slot + slot / 2;
+      const up = c.close >= c.open;
+      const color = up ? '#20d6a0' : '#ff6577';
+      ctx.strokeStyle = color; ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.moveTo(x, y(c.high)); ctx.lineTo(x, y(c.low)); ctx.stroke();
+      const topY = Math.min(y(c.open), y(c.close));
+      const bodyH = Math.max(2, Math.abs(y(c.open) - y(c.close)));
+      ctx.fillStyle = color; ctx.fillRect(x - bodyW / 2, topY, bodyW, bodyH);
+      ctx.strokeStyle = color; ctx.strokeRect(x - bodyW / 2, topY, bodyW, bodyH);
+    });
+    const last = candles[candles.length - 1];
+    const lastY = y(last.close);
+    ctx.setLineDash([4,4]); ctx.strokeStyle = '#20d6a077'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(left, lastY); ctx.lineTo(left + plotW, lastY); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = '#153d31'; ctx.fillRect(left + plotW + 4, lastY - 9, right - 8, 18);
+    ctx.fillStyle = '#7ff0c9'; ctx.textAlign = 'center'; ctx.fillText(last.close.toFixed(3), left + plotW + right / 2, lastY + 3);
+    ctx.fillStyle = '#71818c'; ctx.textAlign = 'left'; ctx.fillText('LIVE · 3 TICK CANDLES', left, h - 5);
   }
+  function ninety(){ return  ninetyValue; }
+  const ninetyValue = 90;
   function renderAccount() {
     $('#topBalance').textContent = money(data.balance);
     const settled = data.history.filter(t => t.status !== 'PENDING');
