@@ -41,7 +41,12 @@
         <div class="chart-panel">
           <div class="panel-heading"><div><h2>Price movement</h2><p>Independent simulated price stream · updates automatically</p></div><div class="chart-legend"><span></span> Price</div></div>
           <div class="chart-wrap"><canvas id="priceChart" aria-label="Simulated price chart"></canvas><div class="chart-watermark">GOON FX <span>SIMULATION</span></div></div>
-          <div class="digit-strip" id="digitStrip"></div>
+          <div class="digit-predictor">
+            <div class="digit-predictor-head"><div><b>LIVE DIGIT PROBABILITY</b><span>Rolling estimate · digits 1–9</span></div><small class="prediction-status"><i></i> PREDICTOR RUNNING</small></div>
+            <div class="digit-strip" id="digitStrip"></div>
+            <div class="cursor-track" aria-label="Moving prediction cursor"><span id="predictionCursor" class="prediction-cursor"></span></div>
+            <div class="cursor-caption"><span>0</span><b id="predictionLabel">NEXT DIGIT ESTIMATE · 1</b><span>9</span></div>
+          </div>
         </div>
 
         <div class="trade-layout">
