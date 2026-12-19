@@ -1,6 +1,112 @@
 (() => {
   'use strict';
   const $ = (s) => document.querySelector(s);
+
+  const SUPABASE_URL = 'https://auekcbdtmrqtitobuosd.supabase.co';
+  const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_i3d_o_lXHHwGyej2vPjPRA_c9ZaXcl_';
+  let authClient = null;
+  let authMode = 'signin';
+
+  function authMessage(message, error = false) {
+    const el = $('#authMessage');
+    if (!el) return;
+    el.textContent = message;
+    el.style.color = error ? 'var(--red)' : 'var(--green)';
+  }
+  function setAuthMode(mode) {
+    authMode = mode;
+    document.querySelectorAll('.auth-tab').forEach(tab => tab.classList.toggle('active', tab.dataset.authMode === mode));
+    $('#authTitle').textContent = mode === 'signup' ? 'Create your account' : 'Welcome back';
+    $('#authSubmit').textContent = mode === 'signup' ? 'CREATE ACCOUNT' : 'SIGN IN';
+    $('#authConfirmWrap').classList.toggle('hidden', mode !== 'signup');
+    $('#authReset').classList.toggle('hidden', mode !== 'signin');
+    $('#authPassword').autocomplete = mode === 'signup' ? 'new-password' : 'current-password';
+    authMessage('');
+  }
+  function showAuth() {
+    $('#authOverlay').classList.remove('hidden');
+    $('#authOverlay').setAttribute('aria-hidden','false');
+    authMessage('');
+    $('#authEmail').focus();
+  }
+  function hideAuth() {
+    $('#authOverlay').classList.add('hidden');
+    $('#authOverlay').setAttribute('aria-hidden','true');
+  }
+  function renderAuthUser(user) {
+    const signedIn = Boolean(user);
+    $('#accountOpen').textContent = signedIn ? 'My account' : 'Sign in / Create account';
+    $('#authForm').classList.toggle('hidden', signedIn);
+    $('#authReset').classList.toggle('hidden', signedIn || authMode !== 'signin');
+    $('#authUser').classList.toggle('hidden', !signedIn);
+    $('#authUserEmail').textContent = user ? user.email : '';
+    if (signedIn) authMessage('You are signed in to your GOON FX account.');
+  }
+  async function submitAuth(event) {
+    event.preventDefault();
+    if (!authClient) return authMessage('Account service is unavailable. Refresh and try again.', true);
+    const email = $('#authEmail').value.trim();
+    const password = $('#authPassword').value;
+    const submit = $('#authSubmit');
+    submit.disabled = true;
+    submit.textContent = 'PLEASE WAIT…';
+    try {
+      if (authMode === 'signup') {
+        if (password !== $('#authConfirm').value) throw new Error('The passwords do not match.');
+        const { data: result, error } = await authClient.auth.signUp({
+          email, password,
+          options: { emailRedirectTo: window.location.origin + window.location.pathname }
+        });
+        if (error) throw error;
+        if (result.session) {
+          renderAuthUser(result.user);
+          authMessage('Account created and signed in successfully.');
+        } else {
+          authMessage('Account created. Check your email for the confirmation link before signing in.');
+        }
+      } else {
+        const { data: result, error } = await authClient.auth.signInWithPassword({ email, password });
+        if (error) throw error;
+        renderAuthUser(result.user);
+        authMessage('Signed in successfully.');
+      }
+    } catch (error) {
+      authMessage(error.message || 'Unable to complete sign in.', true);
+    } finally {
+      submit.disabled = false;
+      submit.textContent = authMode === 'signup' ? 'CREATE ACCOUNT' : 'SIGN IN';
+    }
+  }
+  async function resetAuthPassword() {
+    const email = $('#authEmail').value.trim();
+    if (!email) return authMessage('Enter your email address first, then choose Forgot password.', true);
+    const { error } = await authClient.auth.resetPasswordForEmail(email, {
+      redirectTo: window.location.origin + window.location.pathname
+    });
+    authMessage(error ? error.message : 'If the email is registered, a password reset link has been sent.', Boolean(error));
+  }
+  async function initAuth() {
+    if (!window.supabase || !window.supabase.createClient) {
+      authMessage('Account service could not load. Check your connection and refresh.', true);
+      return;
+    }
+    authClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
+    const { data } = await authClient.auth.getSession();
+    renderAuthUser(data.session?.user || null);
+    authClient.auth.onAuthStateChange((_event, session) => renderAuthUser(session?.user || null));
+    $('#accountOpen').addEventListener('click', showAuth);
+    $('#authClose').addEventListener('click', hideAuth);
+    $('#authOverlay').addEventListener('click', event => { if (event.target === $('#authOverlay')) hideAuth(); });
+    document.querySelectorAll('.auth-tab').forEach(tab => tab.addEventListener('click', () => setAuthMode(tab.dataset.authMode)));
+    $('#authForm').addEventListener('submit', submitAuth);
+    $('#authReset').addEventListener('click', resetAuthPassword);
+    $('#authLogout').addEventListener('click', async () => {
+      const { error } = await authClient.auth.signOut();
+      if (error) authMessage(error.message, true);
+      else { renderAuthUser(null); setAuthMode('signin'); authMessage('You have signed out.'); }
+    });
+  }
+
   const STORE = 'goonfx_independent_demo_v1';
   const START_BALANCE = 10000;
   const PAYOUT = 1.85;
@@ -348,6 +454,7 @@
   }
   function init() {
     bindEvents();
+    initAuth();
     seedTicks();
     updateBarrier();
     updateQuote();
