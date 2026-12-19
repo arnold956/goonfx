@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#080d12">
-  <title>GOON FX — Independent Demo Trading</title>
-  <meta name="description" content="GOON FX independent demo platform for Over/Under and Even/Odd trading practice.">
+  <title>GOON FX — Deriv Trading Interface</title>
+  <meta name="description" content="GOON FX third-party trading interface powered by Deriv.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -24,7 +24,7 @@
       <button class="nav-item active" data-view="trade"><span class="nav-icon">⌁</span>Trading terminal</button>
       <button class="nav-item" data-view="history"><span class="nav-icon">◷</span>Trade history</button>
       <button class="nav-item" data-view="analytics"><span class="nav-icon">▥</span>Statistics</button>
-      <a class="nav-item" href="deposits.html" style="display:block;text-decoration:none">＋ Deposits</a><div class="side-bottom"><div class="demo-card"><span class="demo-icon">◈</span><b>Demo environment</b><p>Practice with virtual funds. No deposits or withdrawals.</p><span class="demo-pill">VIRTUAL ACCOUNT</span></div><div class="side-foot">GOON FX <span>v1.0 DEMO</span></div></div>
+      <a class="nav-item" href="deposits.html" style="display:block;text-decoration:none">＋ Deposits</a><div class="side-bottom"><div class="demo-card"><span class="demo-icon">◈</span><b>Deriv account</b><p>Demo and Real account modes are supplied by Deriv. Orders are processed by Deriv.</p><span class="demo-pill">DERIV CONNECTED</span></div><div class="side-foot">GOON FX <span>v1.0 DEMO</span></div></div>
     </aside>
 
     <main class="main-content">
@@ -40,9 +40,9 @@
 
         <div class="chart-panel">
           <div class="panel-heading"><div><h2>Price movement</h2><p>Deriv market prices · live data</p></div><div class="chart-legend"><span></span> Price</div></div>
-          <div class="chart-wrap"><canvas id="priceChart" aria-label="Simulated price chart"></canvas><div class="chart-watermark">GOON FX <span>SIMULATION</span></div></div>
+          <div class="chart-wrap"><canvas id="priceChart" aria-label="Simulated price chart"></canvas><div class="chart-watermark">GOON FX <span>DERIV FEED</span></div></div>
           <div class="digit-predictor">
-            <div class="digit-predictor-head"><div><b>LIVE DIGIT PROBABILITY</b><span>Rolling estimate · digits 1–9</span></div><small class="prediction-status"><i></i> PREDICTOR RUNNING</small></div>
+            <div class="digit-predictor-head"><div><b>LIVE DIGIT PROBABILITY</b><span>Recent Deriv tick distribution · digits 1–9</span></div><small class="prediction-status"><i></i> LIVE TICK STATISTICS</small></div>
             <div class="digit-strip" id="digitStrip"></div>
             <div class="cursor-track" aria-label="Moving prediction cursor"><span id="predictionCursor" class="prediction-cursor"></span></div>
             <div class="cursor-caption"><span>0</span><b id="predictionLabel">NEXT DIGIT ESTIMATE · 1</b><span>9</span></div>
@@ -90,9 +90,9 @@
       </section>
 
       <section class="view" id="analyticsView">
-        <div class="page-heading"><div><div class="eyebrow">PERFORMANCE <span class="eyebrow-line"></span></div><h1>Statistics</h1><p>Review your demo trading activity and digit distribution.</p></div></div>
+        <div class="page-heading"><div><div class="eyebrow">PERFORMANCE <span class="eyebrow-line"></span></div><h1>Statistics</h1><p>Review trading activity and live Deriv tick distribution.</p></div></div>
         <div class="analytics-cards"><div class="metric-card"><span>WIN RATE</span><strong id="winRate">0%</strong><small>Settled positions</small></div><div class="metric-card"><span>NET PROFIT / LOSS</span><strong id="analyticsPnl">$0.00</strong><small>Since demo reset</small></div><div class="metric-card"><span>AVERAGE STAKE</span><strong id="averageStake">$0.00</strong><small>Per trade</small></div><div class="metric-card"><span>BEST STREAK</span><strong id="bestStreak">0</strong><small>Consecutive wins</small></div></div>
-        <div class="stats-layout"><div class="table-panel"><div class="table-title"><h2>Last digit distribution</h2><span>Last 100 simulated ticks</span></div><div id="digitStats" class="digit-stats"></div></div><div class="table-panel"><div class="table-title"><h2>Contract breakdown</h2><span>Settled positions</span></div><div id="contractStats" class="contract-stats"></div></div></div>
+        <div class="stats-layout"><div class="table-panel"><div class="table-title"><h2>Last digit distribution</h2><span>Last 100 Deriv ticks</span></div><div id="digitStats" class="digit-stats"></div></div><div class="table-panel"><div class="table-title"><h2>Contract breakdown</h2><span>Settled positions</span></div><div id="contractStats" class="contract-stats"></div></div></div>
       </section>
 
       <footer class="main-footer"><span>© 2026 GOON FX</span><span>Third-party interface · Powered by Deriv</span><span>DERIV DEMO / REAL</span></footer>
@@ -101,24 +101,16 @@
   <section class="auth-overlay hidden" id="authOverlay" aria-hidden="true">
     <div class="auth-dialog" role="dialog" aria-modal="true" aria-labelledby="authTitle">
       <button class="auth-close" id="authClose" type="button" aria-label="Close">×</button>
-      <div class="auth-kicker">GOON FX MEMBER ACCESS</div>
-      <h2 id="authTitle">Welcome to GOON FX</h2>
-      <p class="auth-intro">Create your own account with your email address and password, or sign in to continue.</p>
-      <div class="auth-tabs"><button type="button" class="auth-tab active" data-auth-mode="signin">Sign in</button><button type="button" class="auth-tab" data-auth-mode="signup">Create account</button></div>
-      <form id="authForm">
-        <label class="auth-field">Email address<input id="authEmail" type="email" autocomplete="email" placeholder="you@example.com" required></label>
-        <label class="auth-field">Password<input id="authPassword" type="password" autocomplete="current-password" minlength="8" placeholder="At least 8 characters" required></label>
-        <label class="auth-field hidden" id="authConfirmWrap">Confirm password<input id="authConfirm" type="password" autocomplete="new-password" minlength="8" placeholder="Repeat your password"></label>
-        <button class="auth-submit" id="authSubmit" type="submit">SIGN IN</button>
-      </form>
-      <button class="auth-reset" id="authReset" type="button">Forgot password?</button>
-      <p class="auth-message" id="authMessage" role="status" aria-live="polite"></p>
-      <div class="auth-user hidden" id="authUser"><span>Signed in as</span><strong id="authUserEmail"></strong><button id="authLogout" type="button">Sign out</button></div>
-      <p class="auth-footnote">A GOON FX login is separate from a Deriv login. Real-money trading is not enabled by this registration form.</p>
+      <div class="auth-kicker">SECURE DERIV AUTHORIZATION</div>
+      <h2 id="authTitle">Connect your Deriv account</h2>
+      <p class="auth-intro">Sign in directly on Deriv and approve access. GoonFx never asks for or stores your Deriv password.</p>
+      <button class="auth-submit" id="derivConnect" type="button">CONTINUE TO DERIV</button>
+      <p class="auth-message" id="authMessage" role="status" aria-live="polite">You will return to GoonFx after Deriv authorization.</p>
+      <div class="auth-user hidden" id="authUser"><span>Connected Deriv account</span><strong id="authUserEmail">—</strong><button id="authLogout" type="button">Disconnect</button></div>
+      <p class="auth-footnote">Demo and Real account access is provided by Deriv. Real trades use your selected Deriv account.</p>
     </div>
   </section>
   <div id="resultToast" class="toast" role="status"></div>
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="app.js"></script>
 </body>
 </html>
