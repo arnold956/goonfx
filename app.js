@@ -2,10 +2,13 @@
   'use strict';
   const $ = (s) => document.querySelector(s);
 
-  const SUPABASE_URL = 'https://auekcbdtmrqtitobuosd.supabase.co';
-  const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_i3d_o_lXHHwGyej2vPjPRA_c9ZaXcl_';
-  let authClient = null;
-  let authMode = 'signin';
+  const DERIV_API = '/api';
+  let derivConfig = null;
+  let derivAccount = null;
+  let derivAccounts = [];
+  let derivMarkets = [];
+  const marketSymbols = {};
+  let selectedDerivSymbol = '';
 
   function authMessage(message, error = false) {
     const el = $('#authMessage');
@@ -13,98 +16,186 @@
     el.textContent = message;
     el.style.color = error ? 'var(--red)' : 'var(--green)';
   }
-  function setAuthMode(mode) {
-    authMode = mode;
-    document.querySelectorAll('.auth-tab').forEach(tab => tab.classList.toggle('active', tab.dataset.authMode === mode));
-    $('#authTitle').textContent = mode === 'signup' ? 'Create your account' : 'Welcome back';
-    $('#authSubmit').textContent = mode === 'signup' ? 'CREATE ACCOUNT' : 'SIGN IN';
-    $('#authConfirmWrap').classList.toggle('hidden', mode !== 'signup');
-    $('#authReset').classList.toggle('hidden', mode !== 'signin');
-    $('#authPassword').autocomplete = mode === 'signup' ? 'new-password' : 'current-password';
-    authMessage('');
-  }
   function showAuth() {
     $('#authOverlay').classList.remove('hidden');
     $('#authOverlay').setAttribute('aria-hidden','false');
-    authMessage('');
-    $('#authEmail').focus();
+    authMessage(derivAccount ? 'Your Deriv account is connected.' : 'Continue to Deriv to sign in securely.');
   }
   function hideAuth() {
     $('#authOverlay').classList.add('hidden');
     $('#authOverlay').setAttribute('aria-hidden','true');
   }
-  function renderAuthUser(user) {
-    const signedIn = Boolean(user);
-    $('#accountOpen').textContent = signedIn ? 'My account' : 'Sign in / Create account';
-    $('#authForm').classList.toggle('hidden', signedIn);
-    $('#authReset').classList.toggle('hidden', signedIn || authMode !== 'signin');
-    $('#authUser').classList.toggle('hidden', !signedIn);
-    $('#authUserEmail').textContent = user ? user.email : '';
-    if (signedIn) authMessage('You are signed in to your GOON FX account.');
-  }
-  async function submitAuth(event) {
-    event.preventDefault();
-    if (!authClient) return authMessage('Account service is unavailable. Refresh and try again.', true);
-    const email = $('#authEmail').value.trim();
-    const password = $('#authPassword').value;
-    const submit = $('#authSubmit');
-    submit.disabled = true;
-    submit.textContent = 'PLEASE WAIT…';
-    try {
-      if (authMode === 'signup') {
-        if (password !== $('#authConfirm').value) throw new Error('The passwords do not match.');
-        const { data: result, error } = await authClient.auth.signUp({
-          email, password,
-          options: { emailRedirectTo: window.location.origin + window.location.pathname }
-        });
-        if (error) throw error;
-        if (result.session) {
-          renderAuthUser(result.user);
-          authMessage('Account created and signed in successfully.');
-        } else {
-          authMessage('Account created. Check your email for the confirmation link before signing in.');
-        }
-      } else {
-        const { data: result, error } = await authClient.auth.signInWithPassword({ email, password });
-        if (error) throw error;
-        renderAuthUser(result.user);
-        authMessage('Signed in successfully.');
-      }
-    } catch (error) {
-      authMessage(error.message || 'Unable to complete sign in.', true);
-    } finally {
-      submit.disabled = false;
-      submit.textContent = authMode === 'signup' ? 'CREATE ACCOUNT' : 'SIGN IN';
-    }
-  }
-  async function resetAuthPassword() {
-    const email = $('#authEmail').value.trim();
-    if (!email) return authMessage('Enter your email address first, then choose Forgot password.', true);
-    const { error } = await authClient.auth.resetPasswordForEmail(email, {
-      redirectTo: window.location.origin + window.location.pathname
+  async function api(path, options = {}) {
+    const response = await fetch(DERIV_API + path, {
+      ...options, credentials: 'same-origin',
+      headers: { 'Content-Type':'application/json', ...(options.headers || {}) }
     });
-    authMessage(error ? error.message : 'If the email is registered, a password reset link has been sent.', Boolean(error));
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || 'Deriv service request failed.');
+    return result;
   }
-  async function initAuth() {
-    if (!window.supabase || !window.supabase.createClient) {
-      authMessage('Account service could not load. Check your connection and refresh.', true);
+  function base64url(bytes) {
+    let binary = '';
+    bytes.forEach(b => binary += String.fromCharCode(b));
+    return btoa(binary).replace(/\\+/g,'-').replace(/\\//g,'_').replace(/=+$/,'');
+  }
+  async function startDerivOAuth() {
+    try {
+      if (!derivConfig) derivConfig = await api('/oauth/config');
+      if (!derivConfig.client_id || !derivConfig.redirect_uri) throw new Error('Deriv OAuth is not configured on the server.');
+      const verifier = base64url(crypto.getRandomValues(new Uint8Array(64)));
+      const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
+      const challenge = base64url(new Uint8Array(digest));
+      const state = base64url(crypto.getRandomValues(new Uint8Array(32)));
+      sessionStorage.setItem('gx_deriv_verifier', verifier);
+      sessionStorage.setItem('gx_deriv_state', state);
+      const url = new URL('https://auth.deriv.com/oauth2/auth');
+      url.search = new URLSearchParams({
+        response_type:'code',
+        client_id:derivConfig.client_id,
+        redirect_uri:derivConfig.redirect_uri,
+        scope:derivConfig.scope || 'trade',
+        state,
+        code_challenge:challenge,
+        code_challenge_method:'S256'
+      }).toString();
+      window.location.assign(url.toString());
+    } catch (error) { authMessage(error.message || 'Could not start Deriv authorization.', true); }
+  }
+  async function handleDerivCallback() {
+    const params = new URLSearchParams(window.location.search);
+    const code = params.get('code');
+    const returnedState = params.get('state');
+    const oauthError = params.get('error_description') || params.get('error');
+    if (oauthError) {
+      history.replaceState({}, '', window.location.pathname);
+      authMessage('Deriv authorization was not completed: ' + oauthError, true);
+      showAuth();
       return;
     }
-    authClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
-    const { data } = await authClient.auth.getSession();
-    renderAuthUser(data.session?.user || null);
-    authClient.auth.onAuthStateChange((_event, session) => renderAuthUser(session?.user || null));
+    if (!code) return;
+    const verifier = sessionStorage.getItem('gx_deriv_verifier');
+    const expectedState = sessionStorage.getItem('gx_deriv_state');
+    sessionStorage.removeItem('gx_deriv_verifier');
+    sessionStorage.removeItem('gx_deriv_state');
+    history.replaceState({}, '', window.location.pathname);
+    if (!verifier || !returnedState || returnedState !== expectedState) {
+      authMessage('Security check failed. Please connect to Deriv again.', true);
+      showAuth();
+      return;
+    }
+    try {
+      if (!derivConfig) derivConfig = await api('/oauth/config');
+      await api('/oauth/exchange', { method:'POST', body:JSON.stringify({
+        code, code_verifier:verifier,
+        redirect_uri:derivConfig.redirect_uri,
+        client_id:derivConfig.client_id
+      })});
+      authMessage('Deriv authorization successful. Loading your accounts…');
+      await loadDerivAccounts();
+      hideAuth();
+    } catch (error) {
+      authMessage(error.message || 'Deriv authorization failed.', true);
+      showAuth();
+    }
+  }
+  function renderDerivAccount() {
+    const connected = Boolean(derivAccount);
+    $('#accountOpen').textContent = connected ? 'Deriv connected' : 'Connect Deriv';
+    $('#balanceLabel').textContent = connected ? (derivAccount.account_type === 'real' ? 'DERIV REAL BALANCE' : 'DERIV DEMO BALANCE') : 'DERIV BALANCE';
+    $('#topBalance').textContent = connected
+      ? Number(derivAccount.balance || 0).toLocaleString('en-US',{style:'currency',currency:derivAccount.currency || 'USD'})
+      : 'Connect Deriv';
+    const select = $('#accountSelect');
+    select.disabled = !connected;
+    select.innerHTML = connected ? derivAccounts.map(a =>
+      '<option value="' + String(a.account_id).replace(/"/g,'&quot;') + '">' +
+      (a.account_type === 'real' ? 'REAL' : 'DEMO') + ' · ' + a.account_id + ' · ' + a.currency + '</option>'
+    ).join('') : '<option>Not connected</option>';
+    if (connected) select.value = derivAccount.account_id;
+    $('#authUser').classList.toggle('hidden', !connected);
+    $('#authUserEmail').textContent = connected ? derivAccount.account_id + ' · ' + derivAccount.mode : '';
+  }
+  async function loadDerivAccounts() {
+    const result = await api('/accounts');
+    derivAccounts = result.accounts || [];
+    derivAccount = result.current || derivAccounts[0] || null;
+    renderDerivAccount();
+    if (derivAccount) authMessage('Connected to Deriv. Your selected account balance is live.');
+    return result;
+  }
+  async function loadDerivMarkets() {
+    try {
+      const result = await api('/markets');
+      derivMarkets = result.markets || [];
+      const names = [
+        ['V10',/volatility 10 index/i],
+        ['V25',/volatility 25 index/i],
+        ['V50',/volatility 50 index/i],
+        ['V75',/volatility 75 index/i],
+        ['V100',/volatility 100 index/i],
+        ['V10S',/volatility 10.*1s/i],
+        ['V25S',/volatility 25.*1s/i],
+        ['V50S',/volatility 50.*1s/i],
+        ['V75S',/volatility 75.*1s/i],
+        ['V100S',/volatility 100.*1s/i]
+      ];
+      names.forEach(([key, pattern]) => {
+        const match = derivMarkets.find(m => pattern.test(m.display || ''));
+        if (match) marketSymbols[key] = match.symbol;
+      });
+      selectedDerivSymbol = marketSymbols[currentMarket] || '';
+      const select = $('#marketSelect');
+      if (Object.keys(marketSymbols).length) {
+        select.querySelectorAll('option').forEach(option => {
+          if (!marketSymbols[option.value]) option.disabled = true;
+        });
+        await fetchDerivTicks();
+      } else authMessage('Deriv market catalogue loaded, but the selected volatility symbols were not found.', true);
+    } catch (error) { authMessage('Could not load Deriv markets: ' + error.message, true); }
+  }
+  async function fetchDerivTicks() {
+    const symbol = marketSymbols[currentMarket];
+    if (!symbol) return;
+    selectedDerivSymbol = symbol;
+    try {
+      const result = await api('/markets/' + encodeURIComponent(symbol) + '/ticks?count=90');
+      const prices = result.prices || [];
+      const times = result.times || [];
+      if (!prices.length) return;
+      ticks = prices.map((p,i) => ({price:Number(p),digit:digitOf(Number(p)),time:Number(times[i] || Date.now()/1000)*1000}));
+      price = Number(prices[prices.length-1]);
+      previousPrice = Number(prices[0]) || price;
+      renderMarket();
+    } catch (error) { authMessage('Deriv tick feed error: ' + error.message, true); }
+  }
+  async function initAuth() {
     $('#accountOpen').addEventListener('click', showAuth);
     $('#authClose').addEventListener('click', hideAuth);
     $('#authOverlay').addEventListener('click', event => { if (event.target === $('#authOverlay')) hideAuth(); });
-    document.querySelectorAll('.auth-tab').forEach(tab => tab.addEventListener('click', () => setAuthMode(tab.dataset.authMode)));
-    $('#authForm').addEventListener('submit', submitAuth);
-    $('#authReset').addEventListener('click', resetAuthPassword);
+    $('#derivConnect').addEventListener('click', startDerivOAuth);
     $('#authLogout').addEventListener('click', async () => {
-      const { error } = await authClient.auth.signOut();
-      if (error) authMessage(error.message, true);
-      else { renderAuthUser(null); setAuthMode('signin'); authMessage('You have signed out.'); }
+      try {
+        await api('/logout', {method:'POST',body:'{}'});
+        derivAccount = null; derivAccounts = [];
+        renderDerivAccount();
+        authMessage('Deriv disconnected.');
+      } catch (error) { authMessage(error.message, true); }
     });
+    $('#accountSelect').addEventListener('change', async event => {
+      try {
+        const result = await api('/select-account',{method:'POST',body:JSON.stringify({account_id:event.target.value})});
+        derivAccount = result.current;
+        await loadDerivAccounts();
+      } catch (error) { authMessage(error.message, true); }
+    });
+    try {
+      derivConfig = await api('/oauth/config');
+      await handleDerivCallback();
+      await loadDerivAccounts();
+    } catch (error) {
+      if (!window.location.search.includes('code=')) authMessage('Connect your Deriv account to load its balance and trading permissions.');
+    }
   }
 
   const STORE = 'goonfx_independent_demo_v1';
@@ -143,7 +234,7 @@
   }
   function save() {
     localStorage.setItem(STORE, JSON.stringify(data));
-    renderAccount();
+    renderAccount();\n    renderDerivAccount();
   }
   function money(n) { return '$' + Number(n || 0).toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2}); }
   function digitOf(value) {
@@ -300,7 +391,7 @@
     if (trade.contract === 'evenodd') return trade.choice === (digit % 2 === 0 ? 'even' : 'odd');
     return trade.choice === 'over' ? digit > trade.barrier : digit < trade.barrier;
   }
-  function placeTrade() {
+  async function placeTrade() {\n    if (!derivAccount) return showNotice('Connect your Deriv account before placing a trade.', true);\n    const symbol = marketSymbols[currentMarket];\n    if (!symbol) return showNotice('This market is not currently available from Deriv.', true);\n    const stake = Number($('#stakeInput').value);\n    const duration = Number($('#durationInput').value);\n    if (!Number.isFinite(stake) || stake <= 0 || !Number.isInteger(duration) || duration < 1) return showNotice('Enter a valid stake and duration.', true);\n    const contractType = contract === 'evenodd' ? (choice === 'even' ? 'DIGITEVEN' : 'DIGITODD') : (choice === 'over' ? 'DIGITOVER' : 'DIGITUNDER');\n    const request = {underlying_symbol:symbol,contract_type:contractType,amount:stake,duration,duration_unit:'t'};\n    if (contract === 'overunder') request.barrier = barrier;\n    const button = $('#placeTrade');\n    const original = button.innerHTML;\n    button.disabled = true; button.textContent = 'REQUESTING DERIV QUOTE…';\n    try {\n      const quoted = await api('/proposal',{method:'POST',body:JSON.stringify(request)});\n      const proposal = quoted.proposal;\n      const ask = Number(proposal.ask_price);\n      if (!proposal.id || !Number.isFinite(ask)) throw new Error('Deriv returned an invalid proposal.');\n      const currency = derivAccount.currency || 'USD';\n      const confirmBuy = confirm('Deriv quote\\n' + contractType + ' · ' + symbol + '\\nStake: ' + ask.toFixed(2) + ' ' + currency + '\\nPotential payout: ' + Number(proposal.payout || 0).toFixed(2) + ' ' + currency + '\\n\\nPlace this REAL/DEMO trade on your selected Deriv account?');\n      if (!confirmBuy) return showNotice('Trade cancelled. No order was sent.');\n      button.textContent = 'SUBMITTING TO DERIV…';\n      const bought = await api('/buy',{method:'POST',body:JSON.stringify({proposal_id:proposal.id,price:ask})});\n      if (!bought.executed) throw new Error('Deriv did not confirm the purchase.');\n      showNotice('Trade confirmed by Deriv. Contract ID: ' + bought.contract_id);\n      showToast('Deriv trade purchased · ' + bought.contract_id);\n      await loadDerivAccounts();\n    } catch (error) { showNotice(error.message || 'Deriv trade failed.', true); }\n    finally { button.disabled = false; button.innerHTML = original; }\n    return;\n  }\n\n  function placeDemoTradeDisabled() {
     const stake = Number($('#stakeInput').value);
     const duration = Number($('#durationInput').value);
     const maxStake = Math.min(1000, Number(data.riskLimit) || 1000);
@@ -449,7 +540,7 @@
       seedTicks(); renderMarket();
     });
     $('#exportHistory').addEventListener('click', exportCSV);
-    $('#resetDemo').addEventListener('click', resetDemo);
+    // No local demo-wallet reset: account balances are supplied by Deriv.
     window.addEventListener('resize', drawChart);
   }
   function init() {
@@ -462,7 +553,7 @@
     renderActivity();
     renderHistory();
     renderAnalytics();
-    setInterval(randomMove, 900);
+    setInterval(fetchDerivTicks, 2500);
     setInterval(() => { $('#marketClock').textContent = new Date().toLocaleTimeString('en-GB'); }, 1000);
   }
   init();
