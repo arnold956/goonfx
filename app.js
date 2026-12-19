@@ -283,21 +283,20 @@
     drawChart();
   }
   function renderDigitStrip() {
-        const current = ticks.length ? ticks[ticks.length - 1].digit : 1;
-    const predicted = current >= 1 && current <= 9 ? current : 1;
-    const values = observed;
+    const current = ticks.length ? ticks[ticks.length - 1].digit : 0;
     const recent = ticks.slice(-100);
     const counts = Array(9).fill(0);
     recent.forEach(t => { if (t.digit >= 1 && t.digit <= 9) counts[t.digit - 1]++; });
     const total = Math.max(1, recent.length);
     const observed = counts.map(n => n / total * 100);
+    const latestShown = current >= 1 && current <= 9 ? current : 1;
     $('#digitStrip').innerHTML = observed.map((pct, i) =>
-      '<div class="digit-prob-cell ' + (i + 1 === predicted ? 'predicted' : '') + (i + 1 === current ? ' last-hit' : '') + '"><span class="digit-orb">' + (i + 1) + '</span><strong>' + pct.toFixed(1) + '%</strong></div>'
+      '<div class="digit-prob-cell ' + (i + 1 === latestShown ? 'predicted last-hit' : '') + '"><span class="digit-orb">' + (i + 1) + '</span><strong>' + pct.toFixed(1) + '%</strong></div>'
     ).join('');
     const cursor = $('#predictionCursor');
-    if (cursor) cursor.style.left = (((predicted - 1) / 8) * 100) + '%';
+    if (cursor) cursor.style.left = (((latestShown - 1) / 8) * 100) + '%';
     const label = $('#predictionLabel');
-    if (label) label.textContent = 'LATEST DERIV DIGIT · ' + predicted;
+    if (label) label.textContent = 'LATEST DERIV DIGIT · ' + latestShown;
   }
   function drawChart() {
     const canvas = $('#priceChart');
@@ -392,7 +391,59 @@
     if (trade.contract === 'evenodd') return trade.choice === (digit % 2 === 0 ? 'even' : 'odd');
     return trade.choice === 'over' ? digit > trade.barrier : digit < trade.barrier;
   }
-  async function placeTrade() {\n    if (!derivAccount) return showNotice('Connect your Deriv account before placing a trade.', true);\n    const symbol = marketSymbols[currentMarket];\n    if (!symbol) return showNotice('This market is not currently available from Deriv.', true);\n    const stake = Number($('#stakeInput').value);\n    const duration = Number($('#durationInput').value);\n    if (!Number.isFinite(stake) || stake <= 0 || !Number.isInteger(duration) || duration < 1) return showNotice('Enter a valid stake and duration.', true);\n    const contractType = contract === 'evenodd' ? (choice === 'even' ? 'DIGITEVEN' : 'DIGITODD') : (choice === 'over' ? 'DIGITOVER' : 'DIGITUNDER');\n    const request = {underlying_symbol:symbol,contract_type:contractType,amount:stake,duration,duration_unit:'t'};\n    if (contract === 'overunder') request.barrier = barrier;\n    const button = $('#placeTrade');\n    const original = button.innerHTML;\n    button.disabled = true; button.textContent = 'REQUESTING DERIV QUOTE…';\n    try {\n      const quoted = await api('/proposal',{method:'POST',body:JSON.stringify(request)});\n      const proposal = quoted.proposal;\n      const ask = Number(proposal.ask_price);\n      if (!proposal.id || !Number.isFinite(ask)) throw new Error('Deriv returned an invalid proposal.');\n      const currency = derivAccount.currency || 'USD';\n      const confirmBuy = confirm('Deriv quote\\n' + contractType + ' · ' + symbol + '\\nStake: ' + ask.toFixed(2) + ' ' + currency + '\\nPotential payout: ' + Number(proposal.payout || 0).toFixed(2) + ' ' + currency + '\\n\\nPlace this REAL/DEMO trade on your selected Deriv account?');\n      if (!confirmBuy) return showNotice('Trade cancelled. No order was sent.');\n      button.textContent = 'SUBMITTING TO DERIV…';\n      const bought = await api('/buy',{method:'POST',body:JSON.stringify({proposal_id:proposal.id,price:ask})});\n      if (!bought.executed) throw new Error('Deriv did not confirm the purchase.');\n      showNotice('Trade confirmed by Deriv. Contract ID: ' + bought.contract_id);\n      showToast('Deriv trade purchased · ' + bought.contract_id);\n      await loadDerivAccounts();\n    } catch (error) { showNotice(error.message || 'Deriv trade failed.', true); }\n    finally { button.disabled = false; button.innerHTML = original; }\n    return;\n  }\n\n  function placeDemoTradeDisabled() {
+  async function placeTrade() {
+    if (!derivAccount) return showNotice('Connect your Deriv account before placing a trade.', true);
+    const symbol = marketSymbols[currentMarket];
+    if (!symbol) return showNotice('This market is not currently available from Deriv.', true);
+    const stake = Number($('#stakeInput').value);
+    const duration = Number($('#durationInput').value);
+    if (!Number.isFinite(stake) || stake <= 0 || !Number.isInteger(duration) || duration < 1 || duration > 20) {
+      return showNotice('Enter a valid stake and duration (1–20 ticks).', true);
+    }
+    if (contract === 'overunder' && ((choice === 'over' && barrier === 9) || (choice === 'under' && barrier === 0))) {
+      return showNotice('That selection has no possible winning digit. Change the barrier.', true);
+    }
+    const contractType = contract === 'evenodd'
+      ? (choice === 'even' ? 'DIGITEVEN' : 'DIGITODD')
+      : (choice === 'over' ? 'DIGITOVER' : 'DIGITUNDER');
+    const request = { underlying_symbol:symbol, contract_type:contractType, amount:stake, duration, duration_unit:'t' };
+    if (contract === 'overunder') request.barrier = barrier;
+    const button = $('#placeTrade');
+    const original = button.innerHTML;
+    button.disabled = true;
+    button.textContent = 'REQUESTING DERIV QUOTE…';
+    try {
+      const quoted = await api('/proposal', {method:'POST', body:JSON.stringify(request)});
+      const proposal = quoted.proposal;
+      const ask = Number(proposal && proposal.ask_price);
+      if (!proposal || !proposal.id || !Number.isFinite(ask) || ask <= 0) throw new Error('Deriv returned an invalid proposal.');
+      const currency = derivAccount.currency || 'USD';
+      const mode = derivAccount.account_type === 'real' ? 'REAL' : 'DEMO';
+      const approved = confirm(
+        'Deriv quote\n' + mode + ' account · ' + contractType + ' · ' + symbol +
+        '\nStake: ' + ask.toFixed(2) + ' ' + currency +
+        '\nPotential payout: ' + Number(proposal.payout || 0).toFixed(2) + ' ' + currency +
+        '\n\nPlace this trade on your selected Deriv account?'
+      );
+      if (!approved) return showNotice('Trade cancelled. No order was sent.');
+      button.textContent = 'SUBMITTING TO DERIV…';
+      const result = await api('/buy', {
+        method:'POST',
+        body:JSON.stringify({proposal_id:proposal.id, price:ask})
+      });
+      if (!result.executed || !result.contract_id) throw new Error('Deriv did not confirm the purchase.');
+      showNotice('Trade confirmed by Deriv. Contract ID: ' + result.contract_id);
+      showToast('Deriv trade purchased · ' + result.contract_id);
+      await loadDerivAccounts();
+    } catch (error) {
+      showNotice(error.message || 'Deriv trade failed.', true);
+    } finally {
+      button.disabled = false;
+      button.innerHTML = original;
+    }
+  }
+
+  function placeDemoTradeDisabled() {
     const stake = Number($('#stakeInput').value);
     const duration = Number($('#durationInput').value);
     const maxStake = Math.min(1000, Number(data.riskLimit) || 1000);
