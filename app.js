@@ -283,20 +283,21 @@
     drawChart();
   }
   function renderDigitStrip() {
-    const phase = Date.now() / 1700;
-    const current = ticks.length ? ticks[ticks.length - 1].digit : 1;
-    const predicted = ((Math.floor(Date.now() / 900) % 9) + 1);
-    const values = Array.from({length:9}, (_, i) => {
-      const wave = (Math.sin(phase + i * 0.83) + 1) / 2;
-      return 8.5 + wave * 4.5;
-    });
-    $('#digitStrip').innerHTML = values.map((pct, i) =>
+        const current = ticks.length ? ticks[ticks.length - 1].digit : 1;
+    const predicted = current >= 1 && current <= 9 ? current : 1;
+    const values = observed;
+    const recent = ticks.slice(-100);
+    const counts = Array(9).fill(0);
+    recent.forEach(t => { if (t.digit >= 1 && t.digit <= 9) counts[t.digit - 1]++; });
+    const total = Math.max(1, recent.length);
+    const observed = counts.map(n => n / total * 100);
+    $('#digitStrip').innerHTML = observed.map((pct, i) =>
       '<div class="digit-prob-cell ' + (i + 1 === predicted ? 'predicted' : '') + (i + 1 === current ? ' last-hit' : '') + '"><span class="digit-orb">' + (i + 1) + '</span><strong>' + pct.toFixed(1) + '%</strong></div>'
     ).join('');
     const cursor = $('#predictionCursor');
     if (cursor) cursor.style.left = (((predicted - 1) / 8) * 100) + '%';
     const label = $('#predictionLabel');
-    if (label) label.textContent = 'NEXT DIGIT ESTIMATE · ' + predicted;
+    if (label) label.textContent = 'LATEST DERIV DIGIT · ' + predicted;
   }
   function drawChart() {
     const canvas = $('#priceChart');
@@ -536,8 +537,7 @@
     $('#stakeInput').addEventListener('input', updateQuote);
     $('#placeTrade').addEventListener('click', placeTrade);
     $('#marketSelect').addEventListener('change', e => {
-      currentMarket = e.target.value; price = markets[currentMarket].price; previousPrice = price;
-      seedTicks(); renderMarket();
+      currentMarket = e.target.value; fetchDerivTicks();
     });
     $('#exportHistory').addEventListener('click', exportCSV);
     // No local demo-wallet reset: account balances are supplied by Deriv.
@@ -546,7 +546,7 @@
   function init() {
     bindEvents();
     initAuth();
-    seedTicks();
+    loadDerivMarkets();
     updateBarrier();
     updateQuote();
     renderAccount();
